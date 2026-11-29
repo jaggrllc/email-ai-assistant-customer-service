@@ -4,22 +4,19 @@ import smtplib
 import email
 from email.message import EmailMessage
 import re
+import socket
 from openai import OpenAI
 
-# 1. App Title & Setup
 st.set_page_config(page_title="AI Welcome Assistant", page_icon="🤖")
 st.title("🤖 AI Customer Welcome Assistant")
 st.write("Checks your Gmail for new Stripe/PayPal payments and sends a custom welcome email.")
 
-# 2. Sidebar for Your Secret Keys
 with st.sidebar:
     st.header("🔑 Your Secret Keys")
     gmail_user = st.text_input("Your Gmail Address").strip()
     gmail_pass = st.text_input("Gmail App Password", type="password").strip().replace(" ", "")
     openai_key = st.text_input("OpenAI API Key", type="password").strip()
-    serpapi_key = st.text_input("SerpAPI Key (Optional)", type="password").strip()
 
-# 3. Helper Function to Find Customer Email
 def extract_customer_email(text):
     emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text)
     for addr in emails:
@@ -27,7 +24,6 @@ def extract_customer_email(text):
             return addr
     return None
 
-# 4. Helper Function to Write the AI Welcome Email
 def generate_welcome_email(client, customer_email):
     prompt = (
         f"Write a warm, friendly, one-time Welcome and Thank You for your order email "
@@ -38,9 +34,8 @@ def generate_welcome_email(client, customer_email):
         model="gpt-4o-mini",
         messages=[{"role": "user", "content": prompt}]
     )
-    return response.choices[0].message.content
+    return response.choices.pop(0).message.content
 
-# 5. Helper Function to Send the Email via Gmail
 def send_gmail(user, password, to_email, body):
     msg = EmailMessage()
     msg["Subject"] = "Welcome! Thank You for Your Order 🎉"
@@ -52,27 +47,33 @@ def send_gmail(user, password, to_email, body):
         smtp.login(user, password)
         smtp.send_message(msg)
 
-# 6. Main Button to Check Inbox & Send Emails
 if st.button("🚀 Check for New Payments & Send Welcome"):
     if not (gmail_user and gmail_pass and openai_key):
         st.error("Please fill in your Gmail, App Password, and OpenAI Key in the sidebar first!")
     else:
-        client = OpenAI(api_key=openai_key)
+        step = "1. Testing internet connection to Gmail"
         try:
+            socket.gethostbyname("://gmail.com")
+            
+            step = "2. Logging into Gmail Inbox"
             mail = imaplib.IMAP4_SSL("://gmail.com", 993)
             mail.login(gmail_user, gmail_pass)
             mail.select("inbox")
 
-            # Search for unread emails from Stripe or PayPal
+            step = "3. Searching for Stripe or PayPal emails"
             _, data = mail.search(None, '(UNSEEN (OR FROM "stripe.com" FROM "paypal.com"))')
-            mail_ids = data[0].split()
+            raw_ids = data.pop(0)
+            mail_ids = raw_ids.split() if raw_ids else []
 
             if not mail_ids:
-                st.info("Connected to Gmail! No new unread Stripe or PayPal payment emails found.")
+                st.info("✅ Connected to Gmail! No new unread Stripe or PayPal payment emails found.")
             else:
+                client = OpenAI(api_key=openai_key)
                 for num in mail_ids:
+                    step = "4. Reading payment email"
                     _, msg_data = mail.fetch(num, "(RFC822)")
-                    raw_email = msg_data[0][1]
+                    first_item = msg_data.pop(0)
+                    raw_email = first_item.pop(1) if isinstance(first_item, list) else first_item[1]
                     msg = email.message_from_bytes(raw_email)
                     
                     body = ""
@@ -87,11 +88,14 @@ if st.button("🚀 Check for New Payments & Send Welcome"):
                     customer_email = extract_customer_email(body)
                     if customer_email:
                         st.write(f"Found new customer: **{customer_email}**")
+                        step = "5. Asking OpenAI to write the welcome email"
                         welcome_text = generate_welcome_email(client, customer_email)
+                        
+                        step = "6. Sending welcome email via Gmail"
                         send_gmail(gmail_user, gmail_pass, customer_email, welcome_text)
                         st.success(f"✅ Welcome email sent to {customer_email}!")
                     else:
                         st.warning("Found a payment email, but couldn't spot the customer's email address.")
             mail.logout()
         except Exception as e:
-            st.error(f"Something went wrong: {e}")
+            st.error(f"Failed at [{step}]: {e}")
