@@ -14,16 +14,16 @@ st.write("Checks your Gmail for new Stripe/PayPal payments and sends a custom we
 # 2. Sidebar for Your Secret Keys
 with st.sidebar:
     st.header("🔑 Your Secret Keys")
-    gmail_user = st.text_input("Your Gmail Address")
-    gmail_pass = st.text_input("Gmail App Password", type="password")
-    openai_key = st.text_input("OpenAI API Key", type="password")
-    serpapi_key = st.text_input("SerpAPI Key (Optional)", type="password")
+    gmail_user = st.text_input("Your Gmail Address").strip()
+    gmail_pass = st.text_input("Gmail App Password", type="password").strip().replace(" ", "")
+    openai_key = st.text_input("OpenAI API Key", type="password").strip()
+    serpapi_key = st.text_input("SerpAPI Key (Optional)", type="password").strip()
 
 # 3. Helper Function to Find Customer Email
 def extract_customer_email(text):
     emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text)
     for addr in emails:
-        if "stripe.com" not in addr and "paypal.com" not in addr and addr != gmail_user:
+        if "stripe.com" not in addr.lower() and "paypal.com" not in addr.lower() and addr.lower() != gmail_user.lower():
             return addr
     return None
 
@@ -59,7 +59,7 @@ if st.button("🚀 Check for New Payments & Send Welcome"):
     else:
         client = OpenAI(api_key=openai_key)
         try:
-            mail = imaplib.IMAP4_SSL("://gmail.com")
+            mail = imaplib.IMAP4_SSL("://gmail.com", 993)
             mail.login(gmail_user, gmail_pass)
             mail.select("inbox")
 
@@ -68,7 +68,7 @@ if st.button("🚀 Check for New Payments & Send Welcome"):
             mail_ids = data[0].split()
 
             if not mail_ids:
-                st.info("No new unread Stripe or PayPal payment emails found.")
+                st.info("Connected to Gmail! No new unread Stripe or PayPal payment emails found.")
             else:
                 for num in mail_ids:
                     _, msg_data = mail.fetch(num, "(RFC822)")
